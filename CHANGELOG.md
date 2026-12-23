@@ -6,6 +6,20 @@ Notable changes to the Zentinel Control Plane. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+A maintenance release of 0.2.0. No migrations and no configuration changes.
+
+### Fixed
+
+- SAML sign-in requires consistent namespace prefixes within a response, and
+  every audience restriction in it must name this service (#56).
+
+### Changed
+
+- Hex packages with published security advisories are updated, and the agent is
+  built with Go 1.27 (#55).
+
 ## [0.2.0] - 2026-11-22
 
 The first versioned release. Images are published as
@@ -69,4 +83,5 @@ in order. In short:
   released images instead of `main` and `latest`.
 
 [Unreleased]: https://github.com/zentinelproxy/zentinel-control-plane/compare/v0.2.0...HEAD
+[0.2.1]: https://github.com/zentinelproxy/zentinel-control-plane/releases/tag/v0.2.1
 [0.2.0]: https://github.com/zentinelproxy/zentinel-control-plane/releases/tag/v0.2.0
