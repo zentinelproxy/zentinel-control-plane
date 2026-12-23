@@ -76,19 +76,25 @@ defmodule ZentinelCp.Auth.SamlValidatorNamesTest do
     )
   end
 
+  # Edits the signed text, and fails if there was nothing to edit.
+  defp edit(xml, from, to) do
+    assert String.contains?(xml, from)
+    String.replace(xml, from, to, global: false)
+  end
+
   for {label, prefix, response_prefix} <- [
         {"saml", "saml:", "samlp:"},
         {"saml2", "saml2:", "saml2p:"},
         {"default", "", "samlp:"},
         {"default in both", "", ""}
       ] do
-    test "accepts the #{label} namespace style", context do
+    test "control: accepts the #{label} namespace style", context do
       xml = assertion(unquote(prefix)) |> sign(context) |> response(unquote(response_prefix))
       assert {:ok, %{name_id: "alice@example.com", attributes: attrs}} = validate(xml, context)
       assert attrs["groups"] == ["readers", "admins"]
     end
 
-    test "rejects wrong audience and expired conditions, #{label}", context do
+    test "control: rejects wrong audience and expired conditions, #{label}", context do
       for override <- [
             [audience: "https://other.example.com"],
             [conditions_until: timestamp(-600)]
@@ -104,9 +110,111 @@ defmodule ZentinelCp.Auth.SamlValidatorNamesTest do
     end
   end
 
-  test "accepts one prefix for both Response and Assertion", context do
+  for prefix <- ["saml", "saml2"], uri <- [@protocol_ns, "http://www.w3.org/2001/XMLSchema"] do
+    test "audience: #{prefix} rebound to #{uri} on Conditions", context do
+      xml =
+        assertion(unquote(prefix) <> ":", audience: "https://other.example.com")
+        |> sign(context)
+        |> edit(
+          "<#{unquote(prefix)}:Conditions ",
+          "<#{unquote(prefix)}:Conditions xmlns:#{unquote(prefix)}=\"#{unquote(uri)}\" "
+        )
+        |> response()
+
+      assert {:error, _} = validate(xml, context)
+    end
+
+    test "expiry: #{prefix} rebound to #{uri} on Conditions", context do
+      xml =
+        assertion(unquote(prefix) <> ":", conditions_until: timestamp(-600))
+        |> sign(context)
+        |> edit(
+          "<#{unquote(prefix)}:Conditions ",
+          "<#{unquote(prefix)}:Conditions xmlns:#{unquote(prefix)}=\"#{unquote(uri)}\" "
+        )
+        |> response()
+
+      assert {:error, _} = validate(xml, context)
+    end
+  end
+
+  test "audience: prefix rebound on Audience only", context do
+    xml =
+      assertion("saml:", audience: "https://other.example.com")
+      |> sign(context)
+      |> edit("<saml:Audience>", "<saml:Audience xmlns:saml=\"#{@protocol_ns}\">")
+      |> response()
+
+    assert {:error, _} = validate(xml, context)
+  end
+
+  test "attributes: prefix rebound on one AttributeValue", context do
+    xml =
+      assertion("saml:")
+      |> sign(context)
+      |> edit("<saml:AttributeValue>", "<saml:AttributeValue xmlns:saml=\"#{@protocol_ns}\">")
+      |> response()
+
+    assert {:error, _} = validate(xml, context)
+  end
+
+  for {label, uri} <- [{"another URI", @protocol_ns}, {"nothing", ""}] do
+    test "default namespace set to #{label} on Conditions", context do
+      xml =
+        assertion("", audience: "https://other.example.com")
+        |> sign(context)
+        |> edit("<Conditions ", "<Conditions xmlns=\"#{unquote(uri)}\" ")
+        |> response()
+
+      assert {:error, _} = validate(xml, context)
+    end
+  end
+
+  for {label, tag} <- [
+        {"AttributeValue", "AttributeValue>"},
+        {"Attribute", "Attribute Name"},
+        {"AttributeStatement", "AttributeStatement>"}
+      ] do
+    test "attributes: saml2 rebound on #{label}", context do
+      tag = "<saml2:" <> unquote(tag)
+
+      rebound =
+        String.replace(tag, unquote(label), "#{unquote(label)} xmlns:saml2=\"#{@protocol_ns}\"")
+
+      xml = assertion("saml2:") |> sign(context) |> edit(tag, rebound) |> response()
+
+      assert {:error, _} = validate(xml, context)
+    end
+  end
+
+  test "control: accepts one prefix for both Response and Assertion", context do
     xml = assertion("ns1:") |> sign(context) |> response("ns1:")
     assert {:ok, %{name_id: "alice@example.com"}} = validate(xml, context)
+  end
+
+  test "control: accepts a repeated declaration of the same namespace", context do
+    xml =
+      assertion("saml2:")
+      |> sign(context)
+      |> edit("<saml2:Conditions ", "<saml2:Conditions xmlns:saml2=\"#{@assertion_ns}\" ")
+      |> response()
+
+    assert {:ok, %{name_id: "alice@example.com"}} = validate(xml, context)
+  end
+
+  test "rejects a prefix declared twice on the Assertion", context do
+    for {first, second} <- [{@assertion_ns, @protocol_ns}, {@protocol_ns, @assertion_ns}] do
+      xml =
+        assertion("saml2:", audience: "https://other.example.com")
+        |> sign(context)
+        |> edit(
+          "xmlns:saml2=\"#{@assertion_ns}\"",
+          "xmlns:saml2=\"#{first}\" xmlns:saml2=\"#{second}\""
+        )
+        |> response()
+
+      assert {:error, _} = validate(xml, context)
+    end
   end
 
   test "several audiences: this one must be among them", context do
@@ -117,5 +225,55 @@ defmodule ZentinelCp.Auth.SamlValidatorNamesTest do
 
     xml = assertion("saml:", audience: others <> join <> @audience) |> sign(context) |> response()
     assert {:ok, _} = validate(xml, context)
+  end
+
+  # Character references do not change the canonical text.
+  for {label, prefix} <- [{"saml", "saml:"}, {"default", ""}],
+      {char, ref} <- [{".", "&#46;"}, {"&amp;", "&#38;"}, {"'", "&apos;"}, {"'", "&#39;"}] do
+    test "text: #{label} audience with #{char} written as #{ref}", context do
+      xml =
+        assertion(unquote(prefix), audience: "https://other#{unquote(char)}example")
+        |> sign(context)
+        |> edit("other#{unquote(char)}example", "other#{unquote(ref)}example")
+        |> response()
+
+      assert {:error, _} = validate(xml, context)
+    end
+
+    test "text: #{label} group with #{char} written as #{ref} is not split", context do
+      group = "x#{unquote(char)}admins"
+
+      xml =
+        assertion(unquote(prefix), groups: [group])
+        |> sign(context)
+        |> edit(group, "x#{unquote(ref)}admins")
+        |> response()
+
+      case validate(xml, context) do
+        {:ok, %{attributes: attrs}} ->
+          assert attrs["groups"] == [String.replace(group, "&amp;", "&")]
+
+        {:error, _} ->
+          :ok
+      end
+    end
+  end
+
+  test "an outsider cannot use an edited name or a self-made signature", context do
+    signed = assertion("saml:") |> sign(context)
+
+    renamed = signed |> edit("alice@example.com", "root@example.com") |> response()
+    assert {:error, _} = validate(renamed, context)
+
+    %{cert: cert, key: key} =
+      :public_key.pkix_test_root_cert(~c"other", key: {:rsa, 2048, 65_537})
+
+    forged =
+      assertion("saml:")
+      |> sign(%{cert: cert, key: key})
+      |> edit("<saml:Conditions ", "<saml:Conditions xmlns:saml=\"#{@protocol_ns}\" ")
+      |> response()
+
+    assert {:error, _} = validate(forged, context)
   end
 end
