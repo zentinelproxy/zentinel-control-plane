@@ -7,7 +7,7 @@
 #      installed its first config.
 services:
   agent:
-    image: ${ZCP_AGENT_IMAGE:-ghcr.io/zentinelproxy/zentinel-cp-agent:0.2.0}
+    image: ${ZCP_AGENT_IMAGE:-ghcr.io/zentinelproxy/zentinel-cp-agent:0.2.1}
     # build: .
     environment:
       ZCP_URL: "${ZCP_URL:?set ZCP_URL}"
