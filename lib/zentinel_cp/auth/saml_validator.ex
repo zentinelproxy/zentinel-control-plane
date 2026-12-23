@@ -21,6 +21,20 @@ defmodule ZentinelCp.Auth.SamlValidator do
     Record.extract(:esaml_subject, from_lib: "esaml/include/esaml.hrl")
   )
 
+  Record.defrecordp(:xmlElement, Record.extract(:xmlElement, from_lib: "xmerl/include/xmerl.hrl"))
+
+  Record.defrecordp(
+    :xmlAttribute,
+    Record.extract(:xmlAttribute, from_lib: "xmerl/include/xmerl.hrl")
+  )
+
+  Record.defrecordp(
+    :xmlNamespace,
+    Record.extract(:xmlNamespace, from_lib: "xmerl/include/xmerl.hrl")
+  )
+
+  Record.defrecordp(:xmlText, Record.extract(:xmlText, from_lib: "xmerl/include/xmerl.hrl"))
+
   @max_response_bytes 512_000
 
   # xmerl turns every element name, attribute name, namespace prefix and
@@ -64,7 +78,9 @@ defmodule ZentinelCp.Auth.SamlValidator do
          :ok <- check_names(xml),
          {:ok, fingerprint} <- certificate_fingerprint(provider.certificate),
          {:ok, document} <- parse(xml),
+         :ok <- check_prefixes(document),
          {:ok, assertion} <- validate_assertion(document, fingerprint, opts),
+         :ok <- check_audiences(document, opts[:audience]),
          :ok <- check_issuer(assertion, provider),
          :ok <- check_in_response_to(assertion, opts[:request_id]) do
       subject = esaml_assertion(assertion, :subject)
@@ -150,6 +166,66 @@ defmodule ZentinelCp.Auth.SamlValidator do
     {:ok, document}
   catch
     :exit, _ -> {:error, :malformed_xml}
+  end
+
+  # Within each child of the response, a prefix keeps one namespace URI.
+  defp check_prefixes(document) do
+    consistent? =
+      document
+      |> child_elements()
+      |> Enum.all?(fn element ->
+        xmlNamespace(nodes: nodes) = xmlElement(element, :namespace)
+
+        # The first entry for a prefix is the one in effect.
+        scope =
+          nodes |> Enum.reverse() |> Map.new(fn {prefix, uri} -> {prefix, to_string(uri)} end)
+
+        consistent_prefixes?(element, scope)
+      end)
+
+    if consistent?, do: :ok, else: {:error, :inconsistent_namespace_prefix}
+  end
+
+  defp consistent_prefixes?(element, scope) do
+    declared =
+      for xmlAttribute(nsinfo: {~c"xmlns", prefix}, value: uri) <-
+            xmlElement(element, :attributes),
+          do: {prefix, to_string(uri)}
+
+    Enum.all?(declared, fn {prefix, uri} -> Map.get(scope, prefix, uri) == uri end) and
+      element
+      |> child_elements()
+      |> Enum.all?(&consistent_prefixes?(&1, Map.merge(scope, Map.new(declared))))
+  end
+
+  # Every audience restriction must name this service.
+  defp check_audiences(document, audience) do
+    restrictions =
+      for assertion <- children_named(document, "Assertion"),
+          conditions <- children_named(assertion, "Conditions"),
+          restriction <- children_named(conditions, "AudienceRestriction"),
+          do: restriction |> children_named("Audience") |> Enum.map(&element_text/1)
+
+    if Enum.all?(restrictions, &(audience in &1)), do: :ok, else: {:error, :bad_audience}
+  end
+
+  defp child_elements(element) do
+    for child <- xmlElement(element, :content), Record.is_record(child, :xmlElement), do: child
+  end
+
+  defp children_named(element, name),
+    do: Enum.filter(child_elements(element), &(local_name(&1) == name))
+
+  defp local_name(element) do
+    case xmlElement(element, :nsinfo) do
+      {_prefix, name} -> to_string(name)
+      _ -> to_string(xmlElement(element, :name))
+    end
+  end
+
+  defp element_text(element) do
+    for(xmlText(value: value) <- xmlElement(element, :content), do: value)
+    |> IO.chardata_to_string()
   end
 
   defp validate_assertion(document, fingerprint, opts) do
