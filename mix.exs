@@ -32,7 +32,9 @@ defmodule ZentinelCp.MixProject do
       "EEF-CVE-2026-93471",
       # esaml: comments inside signed values. SamlValidator rejects any response
       # that contains "<!".
-      "EEF-CVE-2026-150250"
+      "EEF-CVE-2026-150250",
+      # esaml: namespace prefixes. SamlValidator requires them to be consistent.
+      "EEF-CVE-2026-135638"
     ]
   end
 
