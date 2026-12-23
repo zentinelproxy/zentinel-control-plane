@@ -2,7 +2,7 @@
 # are checked with `zentinel test` before they are installed.
 ARG ZENTINEL_IMAGE=ghcr.io/zentinelproxy/zentinel:26.11_4
 
-FROM golang:1.25-bookworm AS build
+FROM golang:1.27-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
