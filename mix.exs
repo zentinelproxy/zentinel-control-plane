@@ -30,17 +30,9 @@ defmodule ZentinelCp.MixProject do
       # esaml: unbounded decompression. Responses use the POST binding, which is
       # not compressed, and their size is capped.
       "EEF-CVE-2026-93471",
-      # hackney and tesla are test-only dependencies of wallaby.
-      "EEF-CVE-2026-115693",
-      "EEF-CVE-2026-47069",
-      "EEF-CVE-2026-47071",
-      "EEF-CVE-2026-47075",
-      "EEF-CVE-2026-47076",
-      "EEF-CVE-2026-48594",
-      "EEF-CVE-2026-48595",
-      "EEF-CVE-2026-48596",
-      "EEF-CVE-2026-48597",
-      "EEF-CVE-2026-48598"
+      # esaml: comments inside signed values. SamlValidator rejects any response
+      # that contains "<!".
+      "EEF-CVE-2026-150250"
     ]
   end
 
@@ -143,9 +135,8 @@ defmodule ZentinelCp.MixProject do
       {:ymlr, "~> 5.0"},
 
       # idna < 8.0.0 decodes a punycode label before checking its length
-      # (EEF-CVE-2026-117678), and Swoosh puts it in the release. hackney 1.x,
-      # a test-only dependency of wallaby, still asks for ~> 6.1.0.
-      {:idna, "~> 8.0", override: true},
+      # (EEF-CVE-2026-117678), and Swoosh puts it in the release.
+      {:idna, "~> 8.0"},
 
       # Dev/Test tools
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
