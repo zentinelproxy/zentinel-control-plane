@@ -308,8 +308,7 @@ defmodule ZentinelCpWeb.NodesLive.Index do
         <div class="flex-1">
           <p class="font-semibold">
             Save this registration token — it will not be shown again. Nodes send it in the
-            <code>X-Registration-Token</code>
-            header when they register.
+            <code>X-Registration-Token</code> header when they register.
           </p>
           <pre class="mt-2 bg-base-300 p-3 rounded font-mono text-sm select-all">{@registration_token}</pre>
         </div>
